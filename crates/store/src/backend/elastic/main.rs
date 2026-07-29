@@ -71,8 +71,8 @@ impl ElasticSearchStore {
               "analyzer": {
                 "default": {
                   "type": "custom",
-                  "tokenizer": "standard",
-                  "filter": ["lowercase", "stemmer"]
+                  "tokenizer": "ik_max_word",
+                  "filter": ["lowercase"]
                 }
               }
             }
