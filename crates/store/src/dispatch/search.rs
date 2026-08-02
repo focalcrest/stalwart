@@ -106,8 +106,14 @@ impl SearchStore {
             }
 
             filters
-        } else {
+        } else if has_local_filters {
             query.filters
+        } else {
+            // Nothing is left but the account id filter, which local filtering
+            // skips along with every other operator: passing it through would
+            // leave the result bitmap unset and match nothing. Hand over an
+            // empty list instead so the mask stands in for "everything".
+            Vec::new()
         };
 
         // Merge results locally
