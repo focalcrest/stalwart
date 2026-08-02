@@ -199,6 +199,7 @@ impl EmailCopy for Server {
                         keywords: keywords.into_boxed_slice(),
                         thread_id,
                         size,
+                        received_at: metadata.rcvd_attach & MESSAGE_RECEIVED_MASK,
                     }),
             )
             .caused_by(trc::location!())?

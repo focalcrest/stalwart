@@ -16,6 +16,7 @@ use store::{
 use trc::AddContext;
 
 pub mod destroy;
+pub mod received_at;
 pub mod v016;
 
 pub async fn try_migrate(server: &Server) -> trc::Result<()> {
@@ -90,7 +91,7 @@ async fn write_schema_version(server: &Server) -> trc::Result<()> {
     Ok(())
 }
 
-fn abort(message: &str) -> ! {
+pub(crate) fn abort(message: &str) -> ! {
     eprintln!("Migration aborted: {message}");
     panic!("Migration aborted: {message}");
 }

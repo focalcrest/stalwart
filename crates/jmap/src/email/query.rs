@@ -282,12 +282,28 @@ impl EmailQuery for Server {
             .unwrap_or_default()
         {
             comparators.push(match comparator.property {
-                EmailComparator::ReceivedAt => {
-                    SearchComparator::field(EmailSearchField::ReceivedAt, comparator.is_ascending)
-                }
-                EmailComparator::Size => {
-                    SearchComparator::field(EmailSearchField::Size, comparator.is_ascending)
-                }
+                // Sorted locally from the message cache: delegating these to the
+                // search backend forces the DocumentSet/external-sort merge path,
+                // whose cost scales with the document id span of the match set
+                // rather than its size.
+                EmailComparator::ReceivedAt => SearchComparator::sorted_set(
+                    cached_messages
+                        .emails
+                        .items
+                        .iter()
+                        .map(|item| (item.document_id, item.received_at))
+                        .collect(),
+                    comparator.is_ascending,
+                ),
+                EmailComparator::Size => SearchComparator::sorted_set(
+                    cached_messages
+                        .emails
+                        .items
+                        .iter()
+                        .map(|item| (item.document_id, item.size))
+                        .collect(),
+                    comparator.is_ascending,
+                ),
                 EmailComparator::From => {
                     SearchComparator::field(EmailSearchField::From, comparator.is_ascending)
                 }

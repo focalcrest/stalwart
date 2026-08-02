@@ -151,6 +151,7 @@ impl MailboxDestroy for Server {
                                     .collect(),
                                 thread_id: prev_message_data.inner.thread_id.to_native(),
                                 size: prev_message_data.inner.size.to_native(),
+                                received_at: prev_message_data.inner.received_at.to_native(),
                             };
 
                             // Untag message from mailbox

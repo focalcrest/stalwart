@@ -601,11 +601,13 @@ impl EmailIngest for Server {
             document_id
         };
 
+        let received_at = params.received_at.unwrap_or_else(now);
         let data = MessageData {
             mailboxes: mailbox_ids.into_boxed_slice(),
             keywords: params.keywords.into_boxed_slice(),
             thread_id,
             size: (message.raw_message.len() + extra_headers.len()) as u32,
+            received_at,
         };
 
         // Request spam training
@@ -637,7 +639,7 @@ impl EmailIngest for Server {
                 extra_headers_parsed,
                 blob_hash.clone(),
                 data,
-                params.received_at.unwrap_or_else(now),
+                received_at,
             )
             .caused_by(trc::location!())?
             .set(

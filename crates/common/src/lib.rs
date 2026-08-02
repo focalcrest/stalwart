@@ -241,6 +241,9 @@ pub struct MessageCache {
     pub thread_id: u32,
     pub change_id: u64,
     pub size: u32,
+    // Seconds since epoch, clamped below u32::MAX because that value doubles as
+    // the "missing" sentinel in SearchComparator::SortedSet.
+    pub received_at: u32,
 }
 
 #[derive(Debug, Default, Clone, Copy)]

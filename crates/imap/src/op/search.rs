@@ -593,9 +593,17 @@ impl<T: SessionStream> SessionData<T> {
         let mut comparators = Vec::with_capacity(imap_comparator.len());
         for comparator in imap_comparator {
             comparators.push(match comparator.sort {
-                search::Sort::Arrival => {
-                    SearchComparator::field(EmailSearchField::ReceivedAt, comparator.ascending)
-                }
+                // Sorted locally from the message cache, see the note in
+                // jmap::email::query on why these must not go to the backend.
+                search::Sort::Arrival => SearchComparator::sorted_set(
+                    cache
+                        .emails
+                        .items
+                        .iter()
+                        .map(|item| (item.document_id, item.received_at))
+                        .collect(),
+                    comparator.ascending,
+                ),
                 search::Sort::Cc => {
                     return Err(trc::ImapEvent::Error
                         .into_err()
@@ -607,9 +615,15 @@ impl<T: SessionStream> SessionData<T> {
                 search::Sort::From | search::Sort::DisplayFrom => {
                     SearchComparator::field(EmailSearchField::From, comparator.ascending)
                 }
-                search::Sort::Size => {
-                    SearchComparator::field(EmailSearchField::Size, comparator.ascending)
-                }
+                search::Sort::Size => SearchComparator::sorted_set(
+                    cache
+                        .emails
+                        .items
+                        .iter()
+                        .map(|item| (item.document_id, item.size))
+                        .collect(),
+                    comparator.ascending,
+                ),
                 search::Sort::Subject => {
                     SearchComparator::field(EmailSearchField::Subject, comparator.ascending)
                 }

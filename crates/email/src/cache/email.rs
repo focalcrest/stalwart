@@ -123,6 +123,10 @@ fn insert_item(
         change_id: archive.version.change_id().unwrap_or_default(),
         document_id,
         size: message.size.to_native(),
+        received_at: message
+            .received_at
+            .to_native()
+            .min(u32::MAX as u64 - 1) as u32,
     };
     for keyword in message.keywords.iter() {
         match keyword.id() {

@@ -50,6 +50,18 @@ async fn main() -> std::io::Result<()> {
         return Ok(());
     }
 
+    // Fold receivedAt into the message archives (self-guarded, no-op once done)
+    if let Err(err) =
+        migration::received_at::backfill_received_at(&init.inner.build_server()).await
+    {
+        trc::event!(
+            Server(trc::ServerEvent::StartupError),
+            Details = "Failed to backfill message receivedAt, aborting startup.",
+            Reason = err,
+        );
+        return Ok(());
+    }
+
     // Init services
     init.start_services().await;
     init.start_queue_manager();

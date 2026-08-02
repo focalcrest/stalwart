@@ -28,6 +28,10 @@ pub struct MessageData {
     pub keywords: Box<[Keyword]>,
     pub thread_id: u32,
     pub size: u32,
+    // Mirrored from MessageMetadata::rcvd_attach so that the message cache can
+    // sort by date without reading the (much larger) metadata archive or
+    // delegating the sort to the search backend.
+    pub received_at: u64,
 }
 
 #[derive(rkyv::Serialize, rkyv::Deserialize, rkyv::Archive, Debug)]
@@ -910,6 +914,7 @@ pub struct MessageDataBuilder {
     pub keywords: Vec<Keyword>,
     pub thread_id: u32,
     pub size: u32,
+    pub received_at: u64,
 }
 
 impl MessageDataBuilder {
@@ -1016,6 +1021,7 @@ impl MessageDataBuilder {
             keywords: self.keywords.into_boxed_slice(),
             thread_id: self.thread_id,
             size: self.size,
+            received_at: self.received_at,
         }
     }
 }
@@ -1044,6 +1050,7 @@ impl ArchivedMessageData {
             keywords: self.keywords.iter().map(|k| k.to_native()).collect(),
             thread_id: self.thread_id.to_native(),
             size: self.size.to_native(),
+            received_at: self.received_at.to_native(),
         }
     }
 }
