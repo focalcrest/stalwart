@@ -85,8 +85,9 @@ impl CacheInvalidationBuilder {
                 let permissions_changed = current.permissions != new.permissions;
                 let roles_changed = current.roles != new.roles;
                 let tenant_changed = current.member_tenant_id != new.member_tenant_id;
-                let details_changed =
-                    current.locale != new.locale || current.description != new.description;
+                let details_changed = current.locale != new.locale
+                    || current.description != new.description
+                    || current.calendar_user_type != new.calendar_user_type;
                 let aliases_changed = current.aliases != new.aliases;
 
                 if was_renamed
