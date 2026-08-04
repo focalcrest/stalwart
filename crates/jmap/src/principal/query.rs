@@ -13,7 +13,7 @@ use jmap_proto::{
 };
 use registry::{
     schema::{
-        enums::AccountType,
+        enums::{AccountType, GroupCalendarUserType},
         prelude::{ObjectType, Permission, Property},
     },
     types::EnumImpl,
@@ -98,9 +98,26 @@ impl PrincipalQuery for Server {
                         ));
                     }
                     PrincipalFilter::Type(principal_type) => {
-                        let typ = match principal_type {
-                            PrincipalType::Individual => AccountType::User,
-                            PrincipalType::Group => AccountType::Group,
+                        let query = match principal_type {
+                            PrincipalType::Individual => RegistryQuery::new(ObjectType::Account)
+                                .equal(Property::Type, AccountType::User.to_id()),
+                            PrincipalType::Group => RegistryQuery::new(ObjectType::Account)
+                                .equal(Property::Type, AccountType::Group.to_id()),
+                            // Resource/Location (JSCalendar's rename of CUTYPE=ROOM) are Group
+                            // accounts with a calendarUserType sub-classification, not distinct
+                            // AccountType variants.
+                            PrincipalType::Resource => RegistryQuery::new(ObjectType::Account)
+                                .equal(Property::Type, AccountType::Group.to_id())
+                                .equal(
+                                    Property::CalendarUserType,
+                                    GroupCalendarUserType::Resource.to_id(),
+                                ),
+                            PrincipalType::Location => RegistryQuery::new(ObjectType::Account)
+                                .equal(Property::Type, AccountType::Group.to_id())
+                                .equal(
+                                    Property::CalendarUserType,
+                                    GroupCalendarUserType::Room.to_id(),
+                                ),
                             _ => {
                                 filters.push(SearchFilter::is_in_set(Default::default()));
                                 continue;
@@ -110,9 +127,7 @@ impl PrincipalQuery for Server {
                         filters.push(SearchFilter::is_in_set(
                             self.registry()
                                 .query::<RoaringBitmap>(
-                                    RegistryQuery::new(ObjectType::Account)
-                                        .equal(Property::Type, typ.to_id())
-                                        .with_tenant(access_token.tenant_id()),
+                                    query.with_tenant(access_token.tenant_id()),
                                 )
                                 .await
                                 .caused_by(trc::location!())?,

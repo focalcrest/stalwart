@@ -21389,6 +21389,7 @@ impl GroupAccount {
         for item in self.aliases.values() {
             item.index(i);
         }
+        i.search(Property::CalendarUserType, &self.calendar_user_type);
     }
 }
 

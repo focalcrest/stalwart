@@ -203,6 +203,13 @@ impl<'x> From<&'x trc::EventType> for IndexValue<'x> {
     }
 }
 
+impl<'x> From<&'x crate::schema::enums::GroupCalendarUserType> for IndexValue<'x> {
+    fn from(value: &'x crate::schema::enums::GroupCalendarUserType) -> Self {
+        use crate::types::EnumImpl;
+        IndexValue::U16(value.to_id())
+    }
+}
+
 impl<'x> From<&'x str> for IndexValue<'x> {
     fn from(value: &'x str) -> Self {
         IndexValue::Text(value.into())
