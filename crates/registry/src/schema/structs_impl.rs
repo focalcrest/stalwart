@@ -10,7 +10,7 @@ use crate::schema::prelude::*;
 
 impl ObjectImpl for Account {
     const FLAGS: u64 = OBJ_FILTER_TENANT | OBJ_SEQ_ID;
-    const VERSION: u8 = 0;
+    const VERSION: u8 = 1;
     const OBJECT: ObjectType = ObjectType::Account;
 
     fn validate(&self, errors: &mut Vec<ValidationError>) -> bool {
@@ -21405,6 +21405,7 @@ impl Pickle for GroupAccount {
         self.aliases.pickle(out);
         self.locale.pickle(out);
         self.time_zone.pickle(out);
+        self.calendar_user_type.pickle(out);
     }
 
     fn unpickle(stream: &mut crate::pickle::PickledStream<'_>) -> Option<Self> {
@@ -21420,6 +21421,9 @@ impl Pickle for GroupAccount {
         this.aliases = Pickle::unpickle(stream)?;
         this.locale = Pickle::unpickle(stream)?;
         this.time_zone = Pickle::unpickle(stream)?;
+        if stream.version() >= 1 {
+            this.calendar_user_type = Pickle::unpickle(stream)?;
+        }
         Some(this)
     }
 }
@@ -21438,13 +21442,14 @@ impl Default for GroupAccount {
             aliases: Default::default(),
             locale: Locale::EnUS,
             time_zone: Default::default(),
+            calendar_user_type: Default::default(),
         }
     }
 }
 
 impl IntoValue for GroupAccount {
     fn into_value(self) -> JmapValue<'static> {
-        let mut map = jmap_tools::Map::with_capacity(13);
+        let mut map = jmap_tools::Map::with_capacity(14);
         map.insert_unchecked(Property::Name, self.name.into_value());
         map.insert_unchecked(Property::DomainId, self.domain_id.into_value());
         map.insert_unchecked(Property::Description, self.description.into_value());
@@ -21456,6 +21461,10 @@ impl IntoValue for GroupAccount {
         map.insert_unchecked(Property::Aliases, self.aliases.into_value());
         map.insert_unchecked(Property::Locale, self.locale.into_value());
         map.insert_unchecked(Property::TimeZone, self.time_zone.into_value());
+        map.insert_unchecked(
+            Property::CalendarUserType,
+            self.calendar_user_type.into_value(),
+        );
         JmapValue::Object(map)
     }
 }
@@ -21482,6 +21491,7 @@ impl RegistryJsonPropertyPatch for GroupAccount {
             Some(Property::Quotas) => self.quotas.patch(pointer, value),
             Some(Property::UsedDiskQuota) => pointer.assert_server_set(),
             Some(Property::Permissions) => self.permissions.patch(pointer, value),
+            Some(Property::CalendarUserType) => self.calendar_user_type.patch(pointer, value),
             Some(Property::Aliases) => self.aliases.patch(pointer, value),
             Some(Property::Locale) => self.locale.patch(pointer, value),
             Some(Property::TimeZone) => self.time_zone.patch(pointer, value),

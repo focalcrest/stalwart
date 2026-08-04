@@ -294,11 +294,18 @@ impl PrincipalPropFind for Server {
                         PrincipalProperty::CalendarUserType => {
                             fields.push(DavPropertyValue::new(
                                 property.clone(),
-                                if account.is_user_account() {
-                                    DavValue::String("INDIVIDUAL".to_string())
-                                } else {
-                                    DavValue::String("GROUP".to_string())
-                                },
+                                DavValue::String(
+                                    if account.is_user_account() {
+                                        "INDIVIDUAL"
+                                    } else if account.is_room() {
+                                        "ROOM"
+                                    } else if account.is_resource() {
+                                        "RESOURCE"
+                                    } else {
+                                        "GROUP"
+                                    }
+                                    .to_string(),
+                                ),
                             ));
                             response.set_namespace(Namespace::CalDav);
                         }

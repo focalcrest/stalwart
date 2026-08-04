@@ -10,7 +10,8 @@ use crate::{
         ACCOUNT_FLAG_ENCRYPT_ALGO_AES128, ACCOUNT_FLAG_ENCRYPT_ALGO_AES256,
         ACCOUNT_FLAG_ENCRYPT_ALGO_AES256_GCM, ACCOUNT_FLAG_ENCRYPT_ALGO_CHACHA20_POLY1305,
         ACCOUNT_FLAG_ENCRYPT_APPEND, ACCOUNT_FLAG_ENCRYPT_METHOD_PGP,
-        ACCOUNT_FLAG_ENCRYPT_METHOD_SMIME, ACCOUNT_FLAG_ENCRYPT_TRAIN_SPAM_FILTER, ACCOUNT_IS_USER,
+        ACCOUNT_FLAG_ENCRYPT_METHOD_SMIME, ACCOUNT_FLAG_ENCRYPT_TRAIN_SPAM_FILTER,
+        ACCOUNT_IS_RESOURCE, ACCOUNT_IS_ROOM, ACCOUNT_IS_USER,
         AccountCache, AccountInfo, AccountTenantIds, DOMAIN_FLAG_RELAY, DOMAIN_FLAG_SUB_ADDRESSING,
         DomainCache, EmailAddress, EmailAddressRef, EmailCache, MailingListCache, PermissionsGroup,
         RECOVERY_ADMIN_ID, RoleCache, TenantCache, permissions::BuildPermissions,
@@ -25,7 +26,7 @@ use crate::{
 };
 use registry::{
     schema::{
-        enums::{DkimRotationStage, Locale, StorageQuota, TenantStorageQuota},
+        enums::{DkimRotationStage, GroupCalendarUserType, Locale, StorageQuota, TenantStorageQuota},
         prelude::{ObjectType, Property},
         structs::{
             Account, DkimSignature, Domain, EncryptionAtRest, MailingList, MaskedEmail,
@@ -518,6 +519,12 @@ impl Server {
                             }
                         }
 
+                        let flags = match account.calendar_user_type {
+                            GroupCalendarUserType::Group => 0,
+                            GroupCalendarUserType::Resource => ACCOUNT_IS_RESOURCE,
+                            GroupCalendarUserType::Room => ACCOUNT_IS_ROOM,
+                        };
+
                         AccountCache {
                             id: account_id,
                             name: name.into_boxed_str(),
@@ -544,7 +551,7 @@ impl Server {
                             description: account.description.map(Into::into),
                             encryption_key: None,
                             locale: account.locale,
-                            flags: 0,
+                            flags,
                         }
                     }
                 });
@@ -954,6 +961,16 @@ impl AccountInfo {
     }
 
     #[inline(always)]
+    pub fn is_resource(&self) -> bool {
+        self.account.flags & ACCOUNT_IS_RESOURCE != 0
+    }
+
+    #[inline(always)]
+    pub fn is_room(&self) -> bool {
+        self.account.flags & ACCOUNT_IS_ROOM != 0
+    }
+
+    #[inline(always)]
     pub fn locale(&self) -> Locale {
         self.account.locale
     }
@@ -993,6 +1010,16 @@ impl AccountCache {
     #[inline(always)]
     pub fn is_user_account(&self) -> bool {
         self.flags & ACCOUNT_IS_USER != 0
+    }
+
+    #[inline(always)]
+    pub fn is_resource(&self) -> bool {
+        self.flags & ACCOUNT_IS_RESOURCE != 0
+    }
+
+    #[inline(always)]
+    pub fn is_room(&self) -> bool {
+        self.flags & ACCOUNT_IS_ROOM != 0
     }
 
     #[inline(always)]

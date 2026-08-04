@@ -39,6 +39,59 @@ impl EnumImpl for AccountType {
     const COUNT: usize = 2;
 }
 
+impl EnumImpl for GroupCalendarUserType {
+    fn parse(value: &str) -> Option<Self> {
+        hashify::tiny_map! {
+            value.as_bytes(),
+            b"Group" => GroupCalendarUserType::Group,
+            b"Resource" => GroupCalendarUserType::Resource,
+            b"Room" => GroupCalendarUserType::Room,
+        }
+    }
+
+    fn as_str(&self) -> &'static str {
+        match self {
+            GroupCalendarUserType::Group => "Group",
+            GroupCalendarUserType::Resource => "Resource",
+            GroupCalendarUserType::Room => "Room",
+        }
+    }
+
+    fn to_id(&self) -> u16 {
+        *self as u16
+    }
+
+    fn from_id(id: u16) -> Option<Self> {
+        match id {
+            0 => Some(GroupCalendarUserType::Group),
+            1 => Some(GroupCalendarUserType::Resource),
+            2 => Some(GroupCalendarUserType::Room),
+            _ => None,
+        }
+    }
+
+    const COUNT: usize = 3;
+}
+
+impl serde::Serialize for GroupCalendarUserType {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for GroupCalendarUserType {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let s = Cow::<str>::deserialize(deserializer)?;
+        Self::parse(&s).ok_or_else(|| serde::de::Error::unknown_variant(&s, &[]))
+    }
+}
+
 impl serde::Serialize for AccountType {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where

@@ -14,6 +14,17 @@ pub enum AccountType {
     Group = 1,
 }
 
+/// CalDAV `calendar-user-type` (iCalendar CUTYPE) reported for a Group account.
+/// `Group` is the default and preserves the pre-existing CUTYPE=GROUP behavior.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[repr(u16)]
+pub enum GroupCalendarUserType {
+    #[default]
+    Group = 0,
+    Resource = 1,
+    Room = 2,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[repr(u16)]
 pub enum AcmeChallengeType {
