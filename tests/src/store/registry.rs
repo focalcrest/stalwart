@@ -10,7 +10,7 @@ use registry::{
     jmap::{IntoValue, JmapValue, JsonPointerPatch, MaybeUnpatched, RegistryJsonPatch},
     pickle::{Pickle, PickledStream},
     schema::{
-        enums::{AccountType, Locale, Permission, StorageQuota},
+        enums::{AccountType, GroupCalendarUserType, Locale, Permission, StorageQuota},
         prelude::{Object, ObjectType, Property},
         structs::{
             Account, CertificateManagement, Credential, CredentialPermissions,
@@ -31,6 +31,7 @@ use store::{
         RegistryQuery,
         write::{RegistryWrite, RegistryWriteResult},
     },
+    roaring::RoaringBitmap,
     write::now,
 };
 use types::id::Id;
@@ -443,6 +444,58 @@ pub async fn test(test: &TestServer) {
         .unwrap(),
         vec![domain_id_2, domain_id]
     );
+
+    // Room/Resource calendarUserType: verify it's actually indexed and queryable
+    // (query previously always returned an empty set for these).
+    let room_id = r
+        .write(RegistryWrite::insert(
+            &Account::Group(GroupAccount {
+                name: "room101".into(),
+                domain_id,
+                calendar_user_type: GroupCalendarUserType::Room,
+                ..Default::default()
+            })
+            .into(),
+        ))
+        .await
+        .unwrap()
+        .unwrap_id(trc::location!());
+
+    let rooms = r
+        .query::<RoaringBitmap>(
+            RegistryQuery::new(ObjectType::Account)
+                .equal(Property::Type, AccountType::Group.to_id())
+                .equal(
+                    Property::CalendarUserType,
+                    GroupCalendarUserType::Room.to_id(),
+                ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rooms.len(), 1, "expected exactly one Room account");
+    assert!(rooms.contains(room_id.document_id()));
+    assert!(!rooms.contains(group_id.document_id()));
+
+    let resources = r
+        .query::<RoaringBitmap>(
+            RegistryQuery::new(ObjectType::Account)
+                .equal(Property::Type, AccountType::Group.to_id())
+                .equal(
+                    Property::CalendarUserType,
+                    GroupCalendarUserType::Resource.to_id(),
+                ),
+        )
+        .await
+        .unwrap();
+    assert!(resources.is_empty(), "no Resource accounts should exist yet");
+
+    r.write(RegistryWrite::delete(ObjectId::new(
+        ObjectType::Account,
+        room_id,
+    )))
+    .await
+    .unwrap()
+    .unwrap_id(trc::location!());
 
     // Delete everything
     let old_account = r

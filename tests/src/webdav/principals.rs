@@ -125,10 +125,10 @@ pub async fn test(test: &TestServer, assisted_discovery: bool) {
             .with_status(StatusCode::OK);
         props
             .get(DavProperty::Principal(PrincipalProperty::CalendarUserType))
-            .with_values([if account_name == "support%40example.com" {
-                "GROUP"
-            } else {
-                "INDIVIDUAL"
+            .with_values([match account_name.as_str() {
+                "support%40example.com" => "GROUP",
+                "room101%40example.com" => "ROOM",
+                _ => "INDIVIDUAL",
             }])
             .with_status(StatusCode::OK);
         props

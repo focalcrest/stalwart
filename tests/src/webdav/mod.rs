@@ -118,6 +118,23 @@ pub async fn webdav_tests() {
             .await,
     );
 
+    // Create test room resource (Group account with calendarUserType=Room)
+    test.insert_account(
+        admin
+            .create_group_account("room101@example.com", "Room 101", &[])
+            .await,
+    );
+    let room_id = test.account("room101@example.com").id();
+    admin
+        .registry_update_object(
+            ObjectType::Account,
+            room_id,
+            json!({
+                "calendarUserType": "Room",
+            }),
+        )
+        .await;
+
     // Add Jane to the Support group
     let support_id = test.account("support@example.com").id();
     admin
