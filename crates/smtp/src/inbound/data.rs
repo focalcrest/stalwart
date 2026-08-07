@@ -102,6 +102,57 @@ impl<T: SessionStream> Session<T> {
                 .into();
         }
 
+        // Verify that the authenticated user is allowed to use this address in the From header
+        // (mirrors the existing MAIL FROM envelope check -- the envelope alone does not stop an
+        // authenticated user from impersonating another local address in the visible header)
+        if let Some(authenticated_as) = self.authenticated_as()
+            && self
+                .server
+                .eval_if(
+                    &self.server.core.smtp.session.auth.must_match_sender,
+                    self,
+                    self.data.session_id,
+                )
+                .await
+                .unwrap_or(true)
+        {
+            let authenticated_as = authenticated_as.to_string();
+            let from_addresses = parsed_message
+                .from()
+                .map(|addr| {
+                    addr.iter()
+                        .filter_map(|a| a.address())
+                        .map(|a| a.to_lowercase())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+
+            if from_addresses.iter().any(|address_lcase| {
+                authenticated_as != *address_lcase
+                    && !self
+                        .authenticated_emails()
+                        .iter()
+                        .any(|e| e == address_lcase)
+            }) {
+                trc::event!(
+                    Smtp(SmtpEvent::MailFromUnauthorized),
+                    SpanId = self.data.session_id,
+                    From = from_addresses.join(", "),
+                    Details = [trc::Value::String(authenticated_as.into())]
+                        .into_iter()
+                        .chain(
+                            self.authenticated_emails()
+                                .iter()
+                                .map(|e| trc::Value::String(e.into()))
+                        )
+                        .collect::<Vec<_>>()
+                );
+
+                return (&b"501 5.5.4 You are not allowed to use this address in the From header.\r\n"[..])
+                    .into();
+            }
+        }
+
         // Verify DKIM
         let dkim = self
             .server

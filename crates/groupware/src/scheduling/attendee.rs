@@ -51,6 +51,15 @@ pub(crate) fn attendee_handle_update(
                     let old_name_counts = count_entry_names(&old_instance.entries);
                     let new_name_counts = count_entry_names(&instance.entries);
 
+                    // Clients routinely re-encode DTEND as DURATION (or vice versa) on a reply --
+                    // Apple Calendar/dataaccessd always sends DTEND back even when the original
+                    // event used DURATION. Both express the same organizer-set end time, so treat
+                    // this as a representation drift rather than a restricted-property change when
+                    // the resulting end timestamp is unchanged.
+                    let dtend_duration_unchanged = effective_end_timestamp(&old_instance.entries)
+                        .zip(effective_end_timestamp(&instance.entries))
+                        .is_some_and(|(old_end, new_end)| old_end == new_end);
+
                     // Check added fields
                     let mut send_update = false;
                     for new_entry in instance.entries.difference(&old_instance.entries) {
@@ -79,6 +88,8 @@ pub(crate) fn attendee_handle_update(
                                     mail_from = Some(&attendee_email.email);
                                 }
                             }
+                            (ICalendarProperty::Dtend | ICalendarProperty::Duration, _)
+                                if dtend_duration_unchanged => {}
                             _ => {
                                 // Changing these properties is not allowed
                                 if !can_attendee_modify_property(
@@ -155,6 +166,13 @@ pub(crate) fn attendee_handle_update(
 
                     // Check removed fields
                     for removed_entry in old_instance.entries.difference(&instance.entries) {
+                        if matches!(
+                            removed_entry.name,
+                            ICalendarProperty::Dtend | ICalendarProperty::Duration
+                        ) && dtend_duration_unchanged
+                        {
+                            continue;
+                        }
                         if !can_attendee_modify_property(
                             &instance.comp.component_type,
                             removed_entry.name,
@@ -360,6 +378,28 @@ pub(crate) fn attendee_decline<'x>(
         }
 
         (cancel_comp, &local_attendee.email)
+    })
+}
+
+/// Resolves the effective end timestamp of a component from its entries, whether expressed
+/// as DTEND (absolute) or DURATION (relative to DTSTART). Returns None if DTSTART or an
+/// end-defining property is missing/unparseable.
+fn effective_end_timestamp(entries: &AHashSet<ItipEntry<'_>>) -> Option<i64> {
+    let dtstart = entries.iter().find_map(|e| match (e.name, &e.value) {
+        (ICalendarProperty::Dtstart, ItipEntryValue::DateTime(dt)) => Some(dt.timestamp),
+        _ => None,
+    })?;
+
+    entries.iter().find_map(|e| match (e.name, &e.value) {
+        (ICalendarProperty::Dtend, ItipEntryValue::DateTime(dt)) => Some(dt.timestamp),
+        (ICalendarProperty::Duration, ItipEntryValue::Duration(d)) => {
+            let secs = (d.weeks as i64 * 7 + d.days as i64) * 86400
+                + d.hours as i64 * 3600
+                + d.minutes as i64 * 60
+                + d.seconds as i64;
+            Some(dtstart + if d.neg { -secs } else { secs })
+        }
+        _ => None,
     })
 }
 
