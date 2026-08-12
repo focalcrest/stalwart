@@ -28,7 +28,7 @@ use calcard::{
     },
 };
 use common::{
-    DavName, Server,
+    DEFAULT_LOGO_BASE64, DavName, Server,
     auth::{AccountInfo, oauth::GrantType},
     config::groupware::CalendarTemplateVariable,
     i18n,
@@ -688,7 +688,20 @@ fn render_response(server: &Server, response: Response, language: &str) -> Strin
             variables.insert_single(CalendarTemplateVariable::Color, "warning".to_string());
         }
     }
-    variables.insert_single(CalendarTemplateVariable::LogoCid, "/logo.svg".to_string());
+    // The web RSVP page has no MIME container to hang a cid: reference off of
+    // (unlike the invite/alarm emails, which embed the logo as an inline
+    // attachment) -- and this page previously pointed at "/logo.svg", a path
+    // Stalwart never actually serves (the real path is "/logo", gated behind
+    // an Enterprise license), so it 404'd for every visitor. Inline the same
+    // default logo bytes as a data: URI instead, so the page never depends on
+    // an external fetch succeeding.
+    variables.insert_single(
+        CalendarTemplateVariable::LogoCid,
+        format!(
+            "data:image/png;base64,{}",
+            DEFAULT_LOGO_BASE64.replace(['\n', '\r'], "")
+        ),
+    );
 
     template.eval(&variables)
 }
