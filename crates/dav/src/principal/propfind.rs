@@ -28,6 +28,7 @@ use hyper::StatusCode;
 use std::borrow::Cow;
 use trc::AddContext;
 use types::collection::Collection;
+use types::dead_property::DeadElementTag;
 
 pub(crate) trait PrincipalPropFind: Sync + Send {
     fn prepare_principal_propfind_response(
@@ -332,6 +333,48 @@ impl PrincipalPropFind for Server {
                             response.set_namespace(Namespace::CalDav);
                         }
                     },
+                    // Apple's CalendarServer-derived clients (dataaccessd's directory search)
+                    // ask for this to classify a search hit as a person vs. a bookable
+                    // location/resource before offering scheduling/availability features.
+                    DavProperty::DeadProperty(DeadElementTag { name, attrs })
+                        if name == "record-type"
+                            && attrs.as_deref().is_some_and(|a| {
+                                a.contains("http://calendarserver.org/ns/")
+                            }) =>
+                    {
+                        fields.push(DavPropertyValue::new(
+                            property.clone(),
+                            DavValue::String(
+                                if account.is_room() {
+                                    "locations"
+                                } else if account.is_resource() {
+                                    "resources"
+                                } else if account.is_user_account() {
+                                    "users"
+                                } else {
+                                    "groups"
+                                }
+                                .to_string(),
+                            ),
+                        ));
+                        response.set_namespace(Namespace::CalendarServer);
+                    }
+                    // Apple's directory search also asks for this CalendarServer-specific
+                    // property in parallel with the standard calendar-user-address-set --
+                    // clients appear to treat a hit resolved via this property as a more
+                    // authoritative identity match than a bare displayname match.
+                    DavProperty::DeadProperty(DeadElementTag { name, attrs })
+                        if name == "email-address-set"
+                            && attrs.as_deref().is_some_and(|a| {
+                                a.contains("http://calendarserver.org/ns/")
+                            }) =>
+                    {
+                        fields.push(DavPropertyValue::new(
+                            property.clone(),
+                            vec![Href(format!("mailto:{}", account.name()))],
+                        ));
+                        response.set_namespace(Namespace::CalendarServer);
+                    }
                     _ => {
                         response.set_namespace(property.namespace());
                         fields_not_found.push(DavPropertyValue::empty(property.clone()));

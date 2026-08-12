@@ -219,6 +219,11 @@ pub struct PrincipalPropertySearch {
     pub property_search: Vec<PropertySearch>,
     pub properties: Vec<DavProperty>,
     pub apply_to_principal_collection_set: bool,
+    // Apple's CalendarServer-derived directory search (e.g. the Location field's room
+    // lookup) signals the desired principal kind via a `type` attribute on the root
+    // <principal-property-search> element itself (e.g. type="ROOM"), not as a regular
+    // <property-search> criterion.
+    pub principal_type: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -369,6 +369,10 @@ impl DavParser for PrincipalPropertySearch {
             property_search: vec![],
             properties: vec![],
             apply_to_principal_collection_set: false,
+            // Populated by the caller (Report::parse) from the opening tag's raw
+            // attributes, since by the time this function runs that tag has already
+            // been consumed by the tokenizer.
+            principal_type: None,
         };
 
         loop {

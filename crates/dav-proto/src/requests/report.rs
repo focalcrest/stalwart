@@ -29,7 +29,16 @@ use types::{TimeRange, dead_property::DeadElementTag};
 
 impl DavParser for Report {
     fn parse(stream: &mut Tokenizer<'_>) -> crate::parser::Result<Self> {
-        match stream.unwrap_named_element()? {
+        // PrincipalPropertySearch needs the raw attributes of its own opening tag (Apple's
+        // directory search signals the desired principal kind via a `type` attribute there,
+        // e.g. type="ROOM") -- unwrap_named_element() would discard them, so read the token
+        // manually here and thread `raw` through to that one case.
+        let (name, raw) = match stream.token()? {
+            Token::ElementStart { name, raw } => (name, raw),
+            other => return Err(other.into_unexpected()),
+        };
+
+        match name {
             NamedElement {
                 ns: Namespace::CalDav,
                 element: Element::CalendarQuery,
@@ -65,7 +74,19 @@ impl DavParser for Report {
             NamedElement {
                 ns: Namespace::Dav,
                 element: Element::PrincipalPropertySearch,
-            } => PrincipalPropertySearch::parse(stream).map(Report::PrincipalPropertySearch),
+            } => {
+                // Extract the owned attribute value now -- `raw` borrows from this specific
+                // token and can't be held across the further stream.token() calls that
+                // PrincipalPropertySearch::parse() makes internally.
+                let principal_type = raw.attributes::<String>().find_map(|attr| match attr {
+                    Ok(Attribute::Unknown { param, value }) if param == "type" => Some(value),
+                    _ => None,
+                });
+                PrincipalPropertySearch::parse(stream).map(|mut pps| {
+                    pps.principal_type = principal_type;
+                    Report::PrincipalPropertySearch(pps)
+                })
+            }
             NamedElement {
                 ns: Namespace::Dav,
                 element: Element::PrincipalSearchPropertySet,

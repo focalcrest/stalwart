@@ -436,6 +436,7 @@ impl ReportSet {
             ReportSet::PrincipalPropertySearch,
             ReportSet::PrincipalSearchPropertySet,
             ReportSet::PrincipalMatch,
+            ReportSet::ExpandProperty,
         ]
     }
 }

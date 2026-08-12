@@ -31,7 +31,9 @@ use crate::{
         get::FileGetRequestHandler, mkcol::FileMkColRequestHandler,
         proppatch::FilePropPatchRequestHandler, update::FileUpdateRequestHandler,
     },
-    principal::{matching::PrincipalMatching, propsearch::PrincipalPropSearch},
+    principal::{
+        matching::PrincipalMatching, propfind::PrincipalPropFind, propsearch::PrincipalPropSearch,
+    },
 };
 use common::{Server, auth::AccessToken};
 use compact_str::{CompactString, ToCompactString};
@@ -40,10 +42,11 @@ use dav_proto::{
     parser::{DavParser, tokenizer::Tokenizer},
     schema::{
         Namespace,
-        property::WebDavProperty,
+        property::{DavProperty, PrincipalProperty, WebDavProperty},
         request::{Acl, LockInfo, MkCol, PropFind, PropertyUpdate, Report},
         response::{
-            BaseCondition, ErrorResponse, List, PrincipalSearchProperty, PrincipalSearchPropertySet,
+            BaseCondition, ErrorResponse, List, MultiStatus, PrincipalSearchProperty,
+            PrincipalSearchPropertySet,
         },
     },
 };
@@ -53,6 +56,7 @@ use registry::schema::enums::Permission;
 use std::time::Instant;
 use trc::{EventType, LimitEvent, StoreEvent, WebDavEvent};
 use types::collection::Collection;
+use types::dead_property::DeadElementTag;
 
 pub trait DavRequestHandler: Sync + Send {
     fn handle_dav_request(
@@ -245,10 +249,35 @@ impl DavRequestDispatcher for Server {
                             .assert_has_permission(Permission::DavPrincipalSearchPropSet)?;
 
                         Ok(HttpResponse::new(StatusCode::OK).with_xml_body(
-                            PrincipalSearchPropertySet::new(vec![PrincipalSearchProperty::new(
-                                WebDavProperty::DisplayName,
-                                "Account or Group name",
-                            )])
+                            PrincipalSearchPropertySet::new(vec![
+                                PrincipalSearchProperty::new(
+                                    WebDavProperty::DisplayName,
+                                    "Account or Group name",
+                                ),
+                                PrincipalSearchProperty::new(
+                                    DavProperty::Principal(
+                                        PrincipalProperty::CalendarUserAddressSet,
+                                    ),
+                                    "Calendar user address",
+                                ),
+                                PrincipalSearchProperty::new(
+                                    DavProperty::Principal(PrincipalProperty::CalendarUserType),
+                                    "Calendar user type",
+                                ),
+                                PrincipalSearchProperty::new(
+                                    DavProperty::Principal(PrincipalProperty::CalendarHomeSet),
+                                    "Calendar home",
+                                ),
+                                PrincipalSearchProperty::new(
+                                    DavProperty::DeadProperty(DeadElementTag {
+                                        name: "email-address-set".to_string(),
+                                        attrs: Some(
+                                            "xmlns=\"http://calendarserver.org/ns/\"".to_string(),
+                                        ),
+                                    }),
+                                    "Email Address",
+                                ),
+                            ])
                             .to_string(),
                         ))
                     } else {
@@ -331,7 +360,38 @@ impl DavRequestDispatcher for Server {
                             )
                             .await
                         }
-                        DavResourceName::Principal | DavResourceName::Scheduling => {
+                        DavResourceName::Principal => {
+                            // Mirrors DavQuery::expand's own simplification for Card/Cal/File
+                            // above: this doesn't follow hrefs into other principals (e.g. no
+                            // real calendar-proxy-read/write-for delegation data exists to
+                            // expand into), it just flattens the requested (possibly nested)
+                            // properties into a single lookup against the target principal --
+                            // still enough to answer clients (e.g. Apple's dataaccessd) that
+                            // probe this REPORT before treating a directory hit as a fully
+                            // resolved scheduling principal.
+                            let mut props = Vec::with_capacity(report.properties.len());
+                            for item in report.properties {
+                                if !matches!(item.property, DavProperty::DeadProperty(_))
+                                    && !props.contains(&item.property)
+                                {
+                                    props.push(item.property);
+                                }
+                            }
+
+                            let mut ms_response = MultiStatus::new(Vec::with_capacity(4));
+                            self.prepare_principal_propfind_response(
+                                &access_token,
+                                Collection::Principal,
+                                [uri.account_id].into_iter(),
+                                &PropFind::Prop(props),
+                                &mut ms_response,
+                            )
+                            .await?;
+
+                            Ok(HttpResponse::new(StatusCode::MULTI_STATUS)
+                                .with_xml_body(ms_response.to_string()))
+                        }
+                        DavResourceName::Scheduling => {
                             Err(DavError::Code(StatusCode::METHOD_NOT_ALLOWED))
                         }
                     }
