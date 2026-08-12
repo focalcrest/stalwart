@@ -199,6 +199,7 @@ impl DavProperty {
                     CalDavProperty::CalendarData(_) => "A:calendar-data",
                     CalDavProperty::TimezoneServiceSet => "A:timezone-service-set",
                     CalDavProperty::TimezoneId => "A:calendar-timezone-id",
+                    CalDavProperty::CalendarFreeBusySet => "A:calendar-free-busy-set",
                     CalDavProperty::ScheduleDefaultCalendarURL => "A:schedule-default-calendar-URL",
                     CalDavProperty::ScheduleTag => "A:schedule-tag",
                     CalDavProperty::ScheduleCalendarTransp => "A:schedule-calendar-transp",

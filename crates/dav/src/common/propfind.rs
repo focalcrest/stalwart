@@ -90,6 +90,13 @@ pub(crate) trait PropFindRequestHandler: Sync + Send {
         query: DavQuery<'_>,
     ) -> impl Future<Output = crate::Result<HttpResponse>> + Send;
 
+    fn dav_query_multistatus(
+        &self,
+        access_token: &AccessToken,
+        query: DavQuery<'_>,
+        response: &mut MultiStatus,
+    ) -> impl Future<Output = crate::Result<bool>> + Send;
+
     fn dav_quota(
         &self,
         account_id: u32,
@@ -175,19 +182,64 @@ impl PropFindRequestHandler for Server {
                         _ => unreachable!(),
                     })?;
 
-                    self.handle_dav_query(
-                        access_token,
-                        DavQuery::propfind(
-                            UriResource::new_owned(
-                                resource.collection,
-                                account_id,
-                                resource.resource,
+                    // RFC 6638 keeps the schedule inbox/outbox in their own /dav/itip/
+                    // URL namespace, which makes them structurally invisible to clients
+                    // that discover scheduling support by enumerating the calendar-home:
+                    // Apple's dataaccessd only ever POSTs a free-busy request to an
+                    // outbox it saw as a child of the calendar-home, no matter what
+                    // schedule-outbox-URL advertises. Merge both collections into the
+                    // calendar-home listing so they are discoverable there as well.
+                    // PROPFIND only: doing the same for a sync-collection REPORT would
+                    // require a sync token spanning both change logs, which we don't have.
+                    let scheduling_propfind = (resource.collection == Collection::Calendar
+                        && resource.resource.is_none()
+                        && return_children
+                        && access_token.is_member(account_id))
+                    .then(|| request.clone());
+
+                    let mut response = MultiStatus::new(Vec::with_capacity(16));
+                    let mut found = self
+                        .dav_query_multistatus(
+                            access_token,
+                            DavQuery::propfind(
+                                UriResource::new_owned(
+                                    resource.collection,
+                                    account_id,
+                                    resource.resource,
+                                ),
+                                request,
+                                headers,
                             ),
-                            request,
+                            &mut response,
+                        )
+                        .await?;
+
+                    if let Some(propfind) = scheduling_propfind {
+                        let mut query = DavQuery::propfind(
+                            UriResource::new_owned(
+                                Collection::CalendarEventNotification,
+                                account_id,
+                                None,
+                            ),
+                            propfind,
                             headers,
-                        ),
-                    )
-                    .await
+                        );
+                        query.depth_no_root = true;
+
+                        found |= Box::pin(self.dav_query_multistatus(
+                            access_token,
+                            query,
+                            &mut response,
+                        ))
+                        .await?;
+                    }
+
+                    Ok(if found {
+                        HttpResponse::new(StatusCode::MULTI_STATUS)
+                            .with_xml_body(response.to_string())
+                    } else {
+                        HttpResponse::new(StatusCode::NOT_FOUND)
+                    })
                 }
                 Collection::Principal => {
                     let mut response = MultiStatus::new(Vec::with_capacity(16));
@@ -286,9 +338,29 @@ impl PropFindRequestHandler for Server {
     async fn handle_dav_query(
         &self,
         access_token: &AccessToken,
-        mut query: DavQuery<'_>,
+        query: DavQuery<'_>,
     ) -> crate::Result<HttpResponse> {
         let mut response = MultiStatus::new(Vec::with_capacity(16));
+
+        Ok(
+            if self
+                .dav_query_multistatus(access_token, query, &mut response)
+                .await?
+            {
+                HttpResponse::new(StatusCode::MULTI_STATUS).with_xml_body(response.to_string())
+            } else {
+                HttpResponse::new(StatusCode::NOT_FOUND)
+            },
+        )
+    }
+
+    async fn dav_query_multistatus(
+        &self,
+        access_token: &AccessToken,
+        mut query: DavQuery<'_>,
+        response: &mut MultiStatus,
+    ) -> crate::Result<bool> {
+        let response_start = response.response.0.len();
         let mut data = PropFindData::new();
         let collection_container;
         let collection_children;
@@ -317,7 +389,7 @@ impl PropFindRequestHandler for Server {
                     sync_collection,
                     &query,
                     &mut data,
-                    &mut response,
+                    response,
                     resource,
                     limit,
                     &mut is_sync_limited,
@@ -339,7 +411,7 @@ impl PropFindRequestHandler for Server {
                     collection_children,
                     sync_collection,
                     &mut data,
-                    &mut response,
+                    response,
                     hrefs,
                 )
                 .await?
@@ -398,9 +470,7 @@ impl PropFindRequestHandler for Server {
                     ));
                 }
 
-                return Ok(
-                    HttpResponse::new(StatusCode::MULTI_STATUS).with_xml_body(response.to_string())
-                );
+                return Ok(true);
             }
             PropFind::AllProp(items) => {
                 skip_not_found = true;
@@ -983,6 +1053,17 @@ impl PropFindRequestHandler for Server {
                                 self.core.groupware.max_ical_attendees_per_instance as u64,
                             ));
                         }
+                        (CalDavProperty::CalendarFreeBusySet, ArchivedResource::Calendar(_)) => {
+                            // RFC 4791 7.10: every calendar of ours contributes to our own
+                            // free-busy report (no per-calendar opt-out exists here) -- this
+                            // just needs to resolve to *something* real (this calendar's own
+                            // href) rather than 404 for Apple Calendar's dataaccessd to treat
+                            // the account as availability-capable at all.
+                            fields.push(DavPropertyValue::new(
+                                property.clone(),
+                                vec![Href(item.name.to_string())],
+                            ));
+                        }
                         (
                             CalDavProperty::CalendarData(data),
                             ArchivedResource::CalendarEvent(event),
@@ -1042,6 +1123,28 @@ impl PropFindRequestHandler for Server {
                             CalDavProperty::ScheduleDefaultCalendarURL,
                             ArchivedResource::CalendarEventNotificationCollection(true),
                         ) => {
+                            if let Some(default_cal) = &self.core.groupware.default_calendar_name {
+                                fields.push(DavPropertyValue::new(
+                                    property.clone(),
+                                    vec![Href(format!(
+                                        "{}/{}/{default_cal}/",
+                                        DavResourceName::Cal.base_path(),
+                                        item.name.split('/').nth(3).unwrap_or_default()
+                                    ))],
+                                ));
+                            } else {
+                                fields_not_found.push(DavPropertyValue::empty(property.clone()));
+                            }
+                        }
+                        (
+                            CalDavProperty::CalendarFreeBusySet,
+                            ArchivedResource::CalendarEventNotificationCollection(true),
+                        ) => {
+                            // RFC 4791 7.10: which of this user's own calendars contribute to
+                            // their free-busy report. We don't support per-calendar opt-out,
+                            // so this is always just the default calendar -- but the property
+                            // must resolve to *something* real (not 404) for Apple Calendar's
+                            // dataaccessd to treat this account as availability-capable at all.
                             if let Some(default_cal) = &self.core.groupware.default_calendar_name {
                                 fields.push(DavPropertyValue::new(
                                     property.clone(),
@@ -1123,11 +1226,9 @@ impl PropFindRequestHandler for Server {
             );
         }
 
-        if !is_propfind || !response.response.0.is_empty() || !query.sync_type.is_none() {
-            Ok(HttpResponse::new(StatusCode::MULTI_STATUS).with_xml_body(response.to_string()))
-        } else {
-            Ok(HttpResponse::new(StatusCode::NOT_FOUND))
-        }
+        Ok(!is_propfind
+            || response.response.0.len() > response_start
+            || !query.sync_type.is_none())
     }
 
     async fn dav_quota(&self, account_id: u32) -> trc::Result<PropFindAccountQuota> {
