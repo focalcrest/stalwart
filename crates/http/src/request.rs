@@ -236,18 +236,21 @@ impl ParseHttp for Server {
                 }
             }
             "dav" => {
+                // Zimbra (the reference implementation Apple's dataaccessd was validated
+                // against) repeats this capability header on every DAV response, not just
+                // OPTIONS -- match that here in case a client reads it opportunistically off
+                // any response rather than caching the OPTIONS result.
+                const DAV_CAPABILITIES: &str = concat!(
+                    "1, 2, 3, access-control, extended-mkcol, calendar-access, ",
+                    "calendar-auto-schedule, calendar-no-timezone, addressbook, ",
+                    "calendarserver-principal-property-search"
+                );
+
                 let response = match (
                     path.next().and_then(DavResourceName::parse),
                     DavMethod::parse(req.method()),
                 ) {
                     (Some(_), Some(DavMethod::OPTIONS)) => HttpResponse::new(StatusCode::OK)
-                        .with_header(
-                            "DAV",
-                            concat!(
-                                "1, 2, 3, access-control, extended-mkcol, calendar-access, ",
-                                "calendar-auto-schedule, calendar-no-timezone, addressbook"
-                            ),
-                        )
                         .with_header(
                             "Allow",
                             concat!(
@@ -267,7 +270,7 @@ impl ParseHttp for Server {
                     (None, _) => HttpResponse::new(StatusCode::NOT_FOUND),
                 };
 
-                return Ok(response);
+                return Ok(response.with_header("DAV", DAV_CAPABILITIES));
             }
             ".well-known" => match (path.next().unwrap_or_default(), req.method()) {
                 ("jmap", &Method::GET) => {
