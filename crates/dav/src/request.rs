@@ -287,9 +287,21 @@ impl DavRequestDispatcher for Server {
                     let access_token =
                         access_token.assert_has_permission(Permission::DavCalMultiGet)?;
 
+                    // The schedule inbox/outbox (/dav/itip/.../) stores its items as
+                    // CalendarEventNotification, not CalendarEvent -- hardcoding
+                    // Collection::Calendar here made every href lookup search the wrong
+                    // collection, so calendar-multiget against the schedule inbox 404'd on
+                    // every single item even though a Depth:1 PROPFIND on the same
+                    // collection had just listed them successfully.
+                    let collection = if resource == DavResourceName::Scheduling {
+                        Collection::CalendarEventNotification
+                    } else {
+                        Collection::Calendar
+                    };
+
                     self.handle_dav_query(
                         &access_token,
-                        DavQuery::multiget(report, Collection::Calendar, headers),
+                        DavQuery::multiget(report, collection, headers),
                     )
                     .await
                 }
