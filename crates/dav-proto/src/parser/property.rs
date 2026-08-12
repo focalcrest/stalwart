@@ -559,6 +559,9 @@ impl DavProperty {
             (Namespace::CalDav, Element::ScheduleDefaultCalendarUrl) => Some(DavProperty::CalDav(
                 CalDavProperty::ScheduleDefaultCalendarURL,
             )),
+            (Namespace::CalDav, Element::CalendarFreeBusySet) => {
+                Some(DavProperty::CalDav(CalDavProperty::CalendarFreeBusySet))
+            }
             (Namespace::CalDav, Element::ScheduleTag) => {
                 Some(DavProperty::CalDav(CalDavProperty::ScheduleTag))
             }

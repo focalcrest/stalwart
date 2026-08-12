@@ -104,6 +104,7 @@ pub enum CalDavProperty {
     CalendarData(CalendarData),
     TimezoneServiceSet,
     TimezoneId,
+    CalendarFreeBusySet,
     ScheduleDefaultCalendarURL,
     ScheduleTag,
     ScheduleCalendarTransp,
