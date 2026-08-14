@@ -110,15 +110,16 @@ pub(super) async fn build_calcard_resources(
 
         if cache.paths.is_empty() {
             // Group accounts (e.g. a company-wide distribution group) are not
-            // real users: silently auto-creating a default calendar the first
-            // time any member's client happens to touch this account's
-            // calendar-home meant a group's calendar would appear, unasked
-            // for, in every member's calendar list -- a standing invitation
-            // for someone to accidentally file a personal event into a
-            // shared group calendar instead of their own. Only real user
-            // accounts get one auto-provisioned; a group's calendar now has
-            // to be created deliberately (e.g. via MKCALENDAR/Calendar/set).
-            if is_first_check && (!is_calendar || owner_account_info.is_user_account()) {
+            // real users: silently auto-creating a default calendar/address
+            // book the first time any member's client happens to touch this
+            // account's calendar-home or addressbook-home meant a group's
+            // calendar or contacts would appear, unasked for, in every
+            // member's list -- a standing invitation for someone to
+            // accidentally file a personal event/contact into a shared group
+            // resource instead of their own. Only real user accounts get one
+            // auto-provisioned; a group's calendar/addressbook now has to be
+            // created deliberately (e.g. via MKCALENDAR/Calendar/set).
+            if is_first_check && owner_account_info.is_user_account() {
                 if is_calendar {
                     server
                         .create_default_calendar(&access_account_info, &owner_account_info)
