@@ -118,7 +118,14 @@ impl PrincipalGetAvailability for Server {
 
             // Obtain shared ids
             let is_account_owner = principal_id == account_id;
-            let shared_ids = if !access_token.is_member(account_id) {
+            let shared_ids = if access_token.is_member(account_id)
+                || self.core.groupware.allow_directory_query
+            {
+                // Company-wide free/busy visibility (the Zimbra-GAL-equivalent behavior
+                // documented for x:Sharing.allowDirectoryQueries) means any authenticated
+                // user can read anyone's busy/free.
+                None
+            } else {
                 // Condition: The user has the "mayReadFreeBusy" permission for the calendar.
                 let shared_ids = resources.shared_items(
                     access_token,
@@ -130,8 +137,6 @@ impl PrincipalGetAvailability for Server {
                 }
 
                 shared_ids.into()
-            } else {
-                None
             };
 
             // Condition: The event finishes after the "utcStart" argument and starts before the "utcEnd" argument.

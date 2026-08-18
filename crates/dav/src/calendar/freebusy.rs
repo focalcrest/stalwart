@@ -105,7 +105,15 @@ impl CalendarFreebusyRequestHandler for Server {
         resource: DavResourcePath<'_>,
     ) -> crate::Result<ICalendar> {
         // Obtain shared ids
-        let shared_ids = if !access_token.is_member(account_id) {
+        let shared_ids = if access_token.is_member(account_id) || self.core.groupware.allow_directory_query
+        {
+            // Company-wide free/busy visibility (the Zimbra-GAL-equivalent behavior
+            // documented for x:Sharing.allowDirectoryQueries) means any authenticated
+            // user can read anyone's busy/free -- same global switch that already
+            // gates principal directory search/lookup, extended here to the actual
+            // scheduling data those lookups exist to serve.
+            None
+        } else {
             // Condition: the user has either "mayReadItems" or "mayReadFreeBusy" on the
             // calendar. Matches Principal/getAvailability's match_any=true semantics
             // (crates/jmap/src/principal/availability.rs) -- a bare "read free/busy"
@@ -118,8 +126,6 @@ impl CalendarFreebusyRequestHandler for Server {
                     true,
                 )
                 .into()
-        } else {
-            None
         };
 
         // Build FreeBusy component
