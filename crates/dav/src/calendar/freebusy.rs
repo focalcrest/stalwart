@@ -106,11 +106,16 @@ impl CalendarFreebusyRequestHandler for Server {
     ) -> crate::Result<ICalendar> {
         // Obtain shared ids
         let shared_ids = if !access_token.is_member(account_id) {
+            // Condition: the user has either "mayReadItems" or "mayReadFreeBusy" on the
+            // calendar. Matches Principal/getAvailability's match_any=true semantics
+            // (crates/jmap/src/principal/availability.rs) -- a bare "read free/busy"
+            // grant must be enough on its own, it should not also require full read
+            // access to every event just to see busy/free.
             resources
                 .shared_items(
                     access_token,
                     [Acl::ReadItems, Acl::SchedulingReadFreeBusy],
-                    false,
+                    true,
                 )
                 .into()
         } else {
