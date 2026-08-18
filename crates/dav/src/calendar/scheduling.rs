@@ -381,11 +381,10 @@ impl CalendarEventNotificationHandler for Server {
                     .await
                     .caused_by(trc::location!())?;
                 if let Some(resource) = self
-                    .core
-                    .groupware
-                    .default_calendar_name
-                    .as_ref()
-                    .and_then(|name| resources.by_path(name))
+                    .get_or_create_default_calendar(access_token.account_id(), account_id)
+                    .await
+                    .caused_by(trc::location!())?
+                    .and_then(|id| resources.container_resource_path_by_id(id))
                 {
                     let mut free_busy = self
                         .build_freebusy_object(
