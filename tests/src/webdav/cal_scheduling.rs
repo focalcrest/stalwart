@@ -5,7 +5,10 @@
  */
 
 use crate::{
-    utils::{server::TestServer, webdav::DummyWebDavClient},
+    utils::{
+        server::{TestServer, TestServerBuilder},
+        webdav::DummyWebDavClient,
+    },
     webdav::prop::ALL_DAV_PROPERTIES,
 };
 
@@ -16,6 +19,7 @@ use calcard::{
         ICalendarProperty, ICalendarRecurrenceRule, ICalendarWeekday,
     },
 };
+use chrono::{Duration, Utc};
 use dav_proto::schema::property::{CalDavProperty, DavProperty, WebDavProperty};
 use email::cache::MessageCacheFetch;
 use groupware::{
@@ -24,6 +28,8 @@ use groupware::{
 };
 use hyper::StatusCode;
 use mail_parser::{DateTime, MessageParser};
+use registry::schema::structs::CalendarScheduling;
+use serde_json::json;
 use services::task_manager::imip::build_itip_template;
 use std::str::FromStr;
 use store::write::now;
@@ -534,6 +540,186 @@ pub async fn test(test: &TestServer) {
     }
 
     test.assert_is_empty().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn truncating_recurring_event_notifies_attendee() {
+    let test = TestServerBuilder::new("truncate_recurring_event")
+        .await
+        .with_http_listener(8899)
+        .await
+        .build()
+        .await;
+    let admin = test.create_admin_account("admin@example.com").await;
+    admin
+        .registry_create_object(CalendarScheduling {
+            auto_add_invitations: true,
+            ..Default::default()
+        })
+        .await;
+    admin.reload_settings().await;
+
+    let organizer = admin
+        .create_user_account(
+            "organizer@example.com",
+            "organizer secret",
+            "Organizer",
+            &["organizer@example.com"],
+            vec![],
+        )
+        .await;
+    let attendee = admin
+        .create_user_account(
+            "attendee@example.com",
+            "attendee secret",
+            "Attendee",
+            &["attendee@example.com"],
+            vec![],
+        )
+        .await;
+    let organizer_dav = organizer.webdav_client();
+    let attendee_dav = attendee.webdav_client();
+
+    let now = Utc::now();
+    let start = (now - Duration::days(3)).format("%Y%m%dT%H%M%SZ");
+    let future_end = (now + Duration::days(7))
+        .format("%Y%m%dT%H%M%SZ")
+        .to_string();
+    let past_end = now - Duration::days(1);
+    let ical_past_end = past_end.format("%Y%m%dT%H%M%SZ").to_string();
+    let jmap_past_end = past_end.format("%Y-%m-%dT%H:%M:%S").to_string();
+
+    for protocol in ["CalDAV", "JMAP"] {
+        let uid = format!("truncate-{protocol}@example.com");
+        let uid_line = format!("UID:{uid}");
+        let href = format!("/dav/cal/organizer%40example.com/default/{protocol}.ics");
+        let ical = [
+            "BEGIN:VCALENDAR".to_string(),
+            "VERSION:2.0".to_string(),
+            "PRODID:-//Stalwart//Scheduling test//EN".to_string(),
+            "BEGIN:VEVENT".to_string(),
+            "SUMMARY:Recurring scheduling test".to_string(),
+            uid_line.clone(),
+            format!("DTSTAMP:{}", now.format("%Y%m%dT%H%M%SZ")),
+            format!("DTSTART:{start}"),
+            "DURATION:PT1H".to_string(),
+            format!("RRULE:FREQ=DAILY;UNTIL={future_end}"),
+            "ORGANIZER:mailto:organizer@example.com".to_string(),
+            "ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:attendee@example.com".to_string(),
+            "END:VEVENT".to_string(),
+            "END:VCALENDAR".to_string(),
+            String::new(),
+        ]
+        .join("\r\n");
+
+        organizer_dav
+            .request_with_headers("PUT", &href, [("content-type", "text/calendar")], &ical)
+            .await
+            .with_status(StatusCode::CREATED);
+        let invitations = wait_for_itips(&attendee_dav).await;
+        assert_eq!(invitations.len(), 1, "{protocol}: initial invitation");
+        assert!(invitations[0].contains("METHOD:REQUEST"));
+        assert!(invitations[0].contains(&uid_line));
+        assert!(
+            attendee_dav
+                .fetch_icals()
+                .await
+                .iter()
+                .any(|event| event.ical.contains(&uid_line) && event.ical.contains(&future_end))
+        );
+
+        if protocol == "CalDAV" {
+            let stored = organizer_dav
+                .request("GET", &href, "")
+                .await
+                .with_status(StatusCode::OK)
+                .body
+                .unwrap();
+            organizer_dav
+                .request_with_headers(
+                    "PUT",
+                    &href,
+                    [("content-type", "text/calendar")],
+                    &stored.replace(&future_end, &ical_past_end),
+                )
+                .await
+                .with_status(StatusCode::NO_CONTENT);
+        } else {
+            let using = [
+                "urn:ietf:params:jmap:core",
+                "urn:ietf:params:jmap:calendars",
+            ];
+            let account_id = organizer.id_string();
+            let query = organizer
+                .jmap_request(
+                    &using,
+                    json!([["CalendarEvent/query", {
+                        "accountId": account_id,
+                        "filter": {"uid": uid}
+                    }, "query"]]),
+                )
+                .await;
+            let ids = query.method_response()["ids"].as_array().unwrap();
+            assert_eq!(ids.len(), 1, "{query:?}");
+            let event_id = ids[0].as_str().unwrap();
+            organizer
+                .jmap_request(
+                    &using,
+                    json!([["CalendarEvent/set", {
+                        "accountId": account_id,
+                        "sendSchedulingMessages": true,
+                        "update": {event_id: {"recurrenceRule/until": jmap_past_end}}
+                    }, "truncate"]]),
+                )
+                .await
+                .updated(event_id);
+        }
+
+        let updates = wait_for_itips(&attendee_dav).await;
+        assert_eq!(updates.len(), 1, "{protocol}: truncation notification");
+        assert!(
+            updates[0].contains("METHOD:REQUEST"),
+            "{protocol}: {updates:?}"
+        );
+        assert!(updates[0].contains(&uid_line), "{protocol}: {updates:?}");
+        assert!(
+            updates[0].contains(&ical_past_end),
+            "{protocol}: {updates:?}"
+        );
+
+        let attendee_events = attendee_dav.fetch_icals().await;
+        let updated = attendee_events
+            .iter()
+            .find(|event| event.ical.contains(&uid_line))
+            .expect("The attendee's historical event should still exist");
+        assert!(
+            updated.ical.contains(&ical_past_end),
+            "{protocol}: {updated:?}"
+        );
+        assert!(
+            !updated.ical.contains(&future_end),
+            "{protocol}: {updated:?}"
+        );
+        println!("{protocol}: attendee received truncation and the calendar was updated");
+    }
+
+    if test.is_reset() {
+        test.temp_dir.delete();
+    }
+}
+
+async fn wait_for_itips(client: &DummyWebDavClient) -> Vec<String> {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let messages = client.fetch_and_remove_itips().await;
+            if !messages.is_empty() {
+                break messages;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("Timed out waiting for the attendee's scheduling notification")
 }
 
 impl DummyWebDavClient {

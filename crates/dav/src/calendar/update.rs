@@ -225,7 +225,11 @@ impl CalendarUpdateRequestHandler for Server {
             if self.core.groupware.itip_enabled
                 && !account_info.addresses().is_empty()
                 && access_token.has_permission(Permission::CalendarSchedulingSend)
-                && new_event.data.event_range_end() > now
+                && new_event
+                    .data
+                    .event_range_end()
+                    .max(event.inner.data.event_range_end())
+                    > now
             {
                 let result = if new_event.schedule_tag.is_some() {
                     itip_update(
